@@ -1,0 +1,1004 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Penta-Strike: Fullscreen Auto Run</title>
+    <!-- Tailwind CSS 및 Lucide Icons 연동 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            background-color: #0f172a;
+            color: #fff;
+            font-family: 'Pretendard', sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        /* 커스텀 포커스 상태 제거 및 터치 감도 방해 방지 */
+        *:focus {
+            outline: none;
+        }
+    </style>
+</head>
+<body class="relative">
+
+    <!-- UI 레이어 (상단 HUD) -->
+    <div id="ui-layer" class="fixed top-0 left-0 w-full z-10 px-4 py-3 bg-slate-900/90 backdrop-blur-md border-b border-slate-700/50 flex justify-between items-center text-sm sm:text-base font-bold shadow-lg">
+        <div class="flex items-center gap-2 text-sky-400">
+            <i data-lucide="timer" class="w-5 h-5"></i>
+            <span id="ui-time">00:00</span>
+        </div>
+        <div class="flex items-center gap-2 text-rose-500">
+            <i data-lucide="heart" class="w-5 h-5 fill-rose-500"></i>
+            <span><span id="ui-hp">300</span> / <span id="ui-max-hp">300</span></span>
+        </div>
+        <div class="flex items-center gap-2 text-amber-400">
+            <i data-lucide="gem" class="w-5 h-5 fill-amber-400"></i>
+            <span><span id="ui-gems">0</span> / 20</span>
+        </div>
+        <div class="flex items-center gap-2 text-emerald-400">
+            <i data-lucide="swords" class="w-5 h-5"></i>
+            <span>DMG: <span id="ui-dmg">10</span></span>
+        </div>
+    </div>
+
+    <!-- 메인 게임 캔버스 -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- 퍼즐 / 업그레이드 오버레이 (모달형태 고도화) -->
+    <div id="overlay" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-30 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border-2 border-sky-500 text-slate-100 rounded-2xl p-6 w-full max-w-sm shadow-2xl transform transition-all">
+            <h3 id="overlay-title" class="text-xl font-extrabold text-center mb-4 flex items-center justify-center gap-2">
+                <!-- 동적 타이틀 삽입 -->
+            </h3>
+            
+            <!-- 퍼즐 영역 -->
+            <div id="puzzle-container" class="flex justify-center my-4"></div>
+            
+            <!-- 모바일/PC 입력용 버튼 패널 -->
+            <div id="mobile-input-container" class="my-4"></div>
+            
+            <!-- 총기 업그레이드 선택지 -->
+            <div id="upgrade-container" class="hidden flex flex-col gap-3 my-4">
+                <button class="w-full py-3 px-4 bg-gradient-to-r from-sky-600 to-blue-700 hover:from-sky-500 hover:to-blue-600 rounded-xl font-bold text-white transition shadow-md flex items-center justify-between" onclick="applyUpgrade('speed')">
+                    <span>⚡ 연사 속도 +25%</span>
+                    <span class="text-xs bg-black/30 px-2 py-1 rounded">선택</span>
+                </button>
+                <button class="w-full py-3 px-4 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 rounded-xl font-bold text-white transition shadow-md flex items-center justify-between" onclick="applyUpgrade('power')">
+                    <span>🔥 대미지 +5</span>
+                    <span class="text-xs bg-black/30 px-2 py-1 rounded">선택</span>
+                </button>
+                <button class="w-full py-3 px-4 bg-gradient-to-r from-purple-600 to-pink-700 hover:from-purple-500 hover:to-pink-600 rounded-xl font-bold text-white transition shadow-md flex items-center justify-between" onclick="applyUpgrade('multi')">
+                    <span>🔱 멀티샷 추가 (3방향)</span>
+                    <span class="text-xs bg-black/30 px-2 py-1 rounded">선택</span>
+                </button>
+            </div>
+            
+            <p id="overlay-msg" class="text-center text-xs text-slate-400 mt-4"></p>
+        </div>
+    </div>
+
+    <!-- 게임오버 / 승리 오버레이 -->
+    <div id="end-overlay" class="hidden fixed inset-0 bg-slate-950/90 backdrop-blur-md z-40 flex flex-col items-center justify-center p-4">
+        <div class="text-center max-w-md">
+            <div id="end-icon" class="text-6xl mb-4">🏆</div>
+            <h1 id="end-title" class="text-4xl font-extrabold mb-2 tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-sky-400 to-emerald-400">VICTORY</h1>
+            <p id="end-desc" class="text-slate-400 mb-6">성공적으로 펜토미노 군단을 소탕하고 생존했습니다!</p>
+            <button class="py-3 px-8 bg-sky-500 hover:bg-sky-400 text-slate-950 font-black rounded-full text-lg transition shadow-lg shadow-sky-500/20" onclick="restartGame()">
+                다시 시작하기
+            </button>
+        </div>
+    </div>
+
+    <!-- 화면 우하단 자동 사격 안내 배지 -->
+    <div class="fixed bottom-4 right-4 z-10 bg-slate-900/80 backdrop-blur border border-slate-700 px-3 py-1.5 rounded-full text-xs text-slate-300 pointer-events-none flex items-center gap-1.5 font-semibold">
+        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        PC: WASD 이동 | 마우스 클릭/자동 조준
+    </div>
+
+<script>
+// Lucide 아이콘 초기화
+lucide.createIcons();
+
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+// 화면 해상도 동적 설정
+function resizeCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+// 무한 스크롤 월드 경계
+const WORLD = { width: 2400, height: 1800 };
+let camera = { x: 0, y: 0 };
+
+// 엔티티 구조화 및 초기화 함수
+let player, zombies, bullets, gems, boxes, boss, particles, damageTexts;
+let gameState = "PLAYING"; 
+let startTime, elapsedTime, lastBossSpawnMin;
+let lastDifficultyLevel, zombieBaseHp, zombieSpawnInterval, lastZombieSpawnTime, difficultyWarningTimer; 
+
+// 가상 조이스틱 (모바일 터치용)
+let joystick = { startX: 0, startY: 0, curX: 0, curY: 0, active: false, maxRadius: 60, moveX: 0, moveY: 0 };
+
+// 키보드 입력을 처리하기 위한 오브젝트
+const keysPressed = {};
+
+// 펜토미노 몬스터 형태 설정 (각 블록 좌표값)
+const PENTOMINOS = {
+    I: [[0,0], [0,1], [0,2], [0,3], [0,4]],
+    X: [[1,0], [0,1], [1,1], [2,1], [1,2]],
+    V: [[0,0], [0,1], [0,2], [1,2], [2,2]],
+    Z: [[0,0], [1,0], [1,1], [1,2], [2,2]],
+    U: [[0,0], [2,0], [0,1], [1,1], [2,1]]
+};
+
+// 각 펜토미노별 몬스터 네온 컬러 테이블
+const PENTO_COLORS = {
+    I: "#38bdf8", // Sky
+    X: "#f43f5e", // Rose
+    V: "#eab308", // Yellow
+    Z: "#a855f7", // Purple
+    U: "#10b981"  // Emerald
+};
+
+// 게임 초기값 세팅 함수
+function initGame() {
+    player = { 
+        x: 1200, 
+        y: 900, 
+        size: 20, 
+        hp: 300, 
+        maxHp: 300, 
+        gems: 0, 
+        dmg: 10, 
+        fireRate: 350, 
+        lastShot: 0, 
+        multiShot: false,
+        speed: 4.5
+    };
+    zombies = [];
+    bullets = [];
+    gems = [];
+    boxes = [];
+    boss = null;
+    particles = [];
+    damageTexts = [];
+    
+    gameState = "PLAYING"; 
+    startTime = Date.now();
+    elapsedTime = 0;
+    lastBossSpawnMin = 0;
+    
+    lastDifficultyLevel = 0;
+    zombieBaseHp = 40;
+    zombieSpawnInterval = 1800;
+    lastZombieSpawnTime = 0;
+    difficultyWarningTimer = 0;
+    
+    document.getElementById("overlay").style.display = "none";
+    document.getElementById("end-overlay").style.classList?.add("hidden");
+    document.getElementById("end-overlay").style.display = "none";
+    
+    // 초기 보물상자 배치
+    for(let i = 0; i < 8; i++) spawnBox();
+    
+    updateHUD();
+}
+
+// 키보드 이벤트 연결
+window.addEventListener("keydown", e => {
+    keysPressed[e.key.toLowerCase()] = true;
+});
+window.addEventListener("keyup", e => {
+    keysPressed[e.key.toLowerCase()] = false;
+});
+
+// 마우스 타겟 발사 지원 (데스크톱 유저 전용)
+window.addEventListener("mousedown", e => {
+    if(gameState !== "PLAYING") return;
+    // UI 탑 레이어 터치 방지
+    if(e.clientY < 60) return;
+    shootAt(e.clientX + camera.x, e.clientY + camera.y);
+});
+
+// 터치 이벤트 연결
+window.addEventListener("touchstart", e => handleTouch(e, "start"), { passive: false });
+window.addEventListener("touchmove", e => handleTouch(e, "move"), { passive: false });
+window.addEventListener("touchend", () => { 
+    joystick.active = false; 
+    joystick.moveX = 0; 
+    joystick.moveY = 0; 
+}, { passive: true });
+
+function getTouchPos(touch) {
+    let rect = canvas.getBoundingClientRect();
+    return { x: touch.clientX - rect.left, y: touch.clientY - rect.top };
+}
+
+function handleTouch(e, type) {
+    if(gameState !== "PLAYING") return;
+    if(type === "move") e.preventDefault();
+    
+    for(let touch of e.touches) {
+        let pos = getTouchPos(touch);
+        // 화면의 왼쪽 절반 터치 -> 조이스틱 기동
+        if (pos.x < canvas.width / 2) { 
+            if(type === "start") { 
+                joystick.active = true; 
+                joystick.startX = pos.x; 
+                joystick.startY = pos.y; 
+            }
+            joystick.curX = pos.x; 
+            joystick.curY = pos.y;
+            
+            let dx = joystick.curX - joystick.startX;
+            let dy = joystick.curY - joystick.startY;
+            let dist = Math.hypot(dx, dy);
+            
+            if (dist > joystick.maxRadius) { 
+                dx = (dx / dist) * joystick.maxRadius; 
+                dy = (dy / dist) * joystick.maxRadius; 
+            }
+            joystick.moveX = dx / joystick.maxRadius; 
+            joystick.moveY = dy / joystick.maxRadius;
+        } else { 
+            // 우측 화면 터치 -> 해당 방향 사격
+            shootAt(pos.x + camera.x, pos.y + camera.y);
+        }
+    }
+}
+
+// 이펙트 파티클 소환
+function spawnParticles(x, y, color, count = 5) {
+    for(let i=0; i<count; i++) {
+        let angle = Math.random() * Math.PI * 2;
+        let speed = Math.random() * 3 + 2;
+        particles.push({
+            x: x,
+            y: y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            radius: Math.random() * 3 + 2,
+            color: color,
+            alpha: 1,
+            decay: Math.random() * 0.03 + 0.02
+        });
+    }
+}
+
+// 대미지 텍스트 팝업 추가
+function addDamageText(x, y, text, color = "#ff4500") {
+    damageTexts.push({
+        x: x,
+        y: y - 10,
+        text: text,
+        color: color,
+        alpha: 1,
+        vy: -1
+    });
+}
+
+// 총알 발사 처리
+function shootAt(tX, tY) {
+    let now = Date.now();
+    if(now - player.lastShot < player.fireRate) return;
+    player.lastShot = now;
+    
+    let angle = Math.atan2(tY - player.y, tX - player.x);
+    bullets.push({ 
+        x: player.x, 
+        y: player.y, 
+        vx: Math.cos(angle) * 8.5, 
+        vy: Math.sin(angle) * 8.5,
+        color: player.multiShot ? "#c084fc" : "#fb7185" 
+    });
+    
+    if(player.multiShot) {
+        bullets.push({ x: player.x, y: player.y, vx: Math.cos(angle - 0.22) * 8.5, vy: Math.sin(angle - 0.22) * 8.5, color: "#a78bfa" });
+        bullets.push({ x: player.x, y: player.y, vx: Math.cos(angle + 0.22) * 8.5, vy: Math.sin(angle + 0.22) * 8.5, color: "#a78bfa" });
+    }
+}
+
+// 몬스터 자동 추적 조준 사격 (플레이어가 터치를 조작하지 않거나 모바일 환경 지원 강화)
+function handleAutoAim() {
+    if (zombies.length === 0 && !boss) return;
+    
+    let now = Date.now();
+    if(now - player.lastShot < player.fireRate) return;
+    
+    // 가장 가까운 몬스터 추적
+    let target = null;
+    let minDist = Infinity;
+    
+    if(boss) {
+        target = boss;
+    } else {
+        zombies.forEach(z => {
+            let dist = Math.hypot(player.x - z.x, player.y - z.y);
+            if (dist < minDist) {
+                minDist = dist;
+                target = z;
+            }
+        });
+    }
+    
+    if (target && minDist < 450) { // 일정 가시 범위 내 적 발견 시 사격
+        shootAt(target.x, target.y);
+    }
+}
+
+// 동적 퍼즐 데이터 세팅
+let currentPuzzle = { type: 3, answer: 0, targetObj: null };
+
+function showSudoku(type, target) {
+    gameState = "PUZZLE"; 
+    currentPuzzle.type = type; 
+    currentPuzzle.targetObj = target;
+    
+    document.getElementById("overlay").style.display = "flex";
+    document.getElementById("upgrade-container").style.display = "none";
+    
+    const container = document.getElementById("puzzle-container");
+    const inputContainer = document.getElementById("mobile-input-container");
+    const title = document.getElementById("overlay-title");
+    const msg = document.getElementById("overlay-msg");
+    
+    container.innerHTML = ""; 
+    inputContainer.innerHTML = "";
+    msg.innerText = "빈칸 '?'에 들어갈 알맞은 숫자를 맞히세요!";
+    
+    if(type === 3) {
+        title.innerHTML = `<i data-lucide="package-open" class="text-sky-500 w-6 h-6"></i> 📦 보물상자 해독 (3x3 스도쿠)`;
+        title.className = "text-xl font-black text-sky-400 flex items-center justify-center gap-2";
+        
+        // 고유 랜덤 3x3 미니 스도쿠 생성 풀링
+        const pList = [
+            { q: "[ 1 ] [ 2 ] [ ? ]<br>[ 2 ] [ 3 ] [ 1 ]<br>[ 3 ] [ 1 ] [ 2 ]", ans: 3 },
+            { q: "[ 3 ] [ ? ] [ 1 ]<br>[ 1 ] [ 2 ] [ 3 ]<br>[ 2 ] [ 3 ] [ 1 ]", ans: 2 },
+            { q: "[ 2 ] [ 3 ] [ 1 ]<br>[ ? ] [ 1 ] [ 2 ]<br>[ 1 ] [ 2 ] [ 3 ]", ans: 3 }
+        ];
+        let randP = pList[Math.floor(Math.random() * pList.length)];
+        currentPuzzle.answer = randP.ans;
+        
+        container.innerHTML = `<div class="font-mono bg-slate-950/60 p-4 rounded-xl border border-slate-700/60 text-lg leading-relaxed text-center tracking-widest text-sky-300 select-none">${randP.q}</div>`;
+        
+        inputContainer.innerHTML = `
+            <div class="flex justify-center gap-3">
+                <button class="w-12 h-12 bg-slate-800 hover:bg-slate-700 active:scale-95 border-2 border-slate-600 rounded-xl text-xl font-extrabold text-white transition" onclick="pressNum(1)">1</button>
+                <button class="w-12 h-12 bg-slate-800 hover:bg-slate-700 active:scale-95 border-2 border-slate-600 rounded-xl text-xl font-extrabold text-white transition" onclick="pressNum(2)">2</button>
+                <button class="w-12 h-12 bg-slate-800 hover:bg-slate-700 active:scale-95 border-2 border-slate-600 rounded-xl text-xl font-extrabold text-white transition" onclick="pressNum(3)">3</button>
+            </div>`;
+    } else {
+        title.innerHTML = `<i data-lucide="skull" class="text-rose-500 w-6 h-6 animate-bounce"></i> 👹 보스 격퇴 (남은 해독: ${boss.puzzleCount}개)`;
+        title.className = "text-xl font-black text-rose-500 flex items-center justify-center gap-2";
+        
+        // 4x4 스도쿠 변수들 풀링
+        const pList4 = [
+            { q: "┌───────┬───────┐<br>│ 1   2 │ 3   4 │<br>│ 3   4 │ 1   ? │<br>├───────┼───────┤<br>│ 2   3 │ 4   1 │<br>│ 4   1 │ 2   3 │<br>└───────┴───────┘", ans: 2 },
+            { q: "┌───────┬───────┐<br>│ ?   1 │ 4   3 │<br>│ 4   3 │ 2   1 │<br>├───────┼───────┤<br>│ 1   2 │ 3   4 │<br>│ 3   4 │ 1   2 │<br>└───────┴───────┘", ans: 2 },
+            { q: "┌───────┬───────┐<br>│ 2   4 │ 1   3 │<br>│ 1   3 │ ?   4 │<br>├───────┼───────┤<br>│ 3   1 │ 4   2 │<br>│ 4   2 │ 3   1 │<br>└───────┴───────┘", ans: 2 }
+        ];
+        let randP = pList4[Math.floor(Math.random() * pList4.length)];
+        currentPuzzle.answer = randP.ans;
+        
+        container.innerHTML = `<div class="font-mono bg-slate-950/60 p-4 rounded-xl border border-slate-700/60 text-sm leading-tight text-center text-rose-400 select-none">${randP.q}</div>`;
+        
+        inputContainer.innerHTML = `
+            <div class="flex justify-center gap-2">
+                <button class="w-11 h-11 bg-slate-800 hover:bg-slate-700 active:scale-95 border-2 border-slate-600 rounded-xl text-lg font-extrabold text-white transition" onclick="pressNum(1)">1</button>
+                <button class="w-11 h-11 bg-slate-800 hover:bg-slate-700 active:scale-95 border-2 border-slate-600 rounded-xl text-lg font-extrabold text-white transition" onclick="pressNum(2)">2</button>
+                <button class="w-11 h-11 bg-slate-800 hover:bg-slate-700 active:scale-95 border-2 border-slate-600 rounded-xl text-lg font-extrabold text-white transition" onclick="pressNum(3)">3</button>
+                <button class="w-11 h-11 bg-slate-800 hover:bg-slate-700 active:scale-95 border-2 border-slate-600 rounded-xl text-lg font-extrabold text-white transition" onclick="pressNum(4)">4</button>
+            </div>`;
+    }
+    lucide.createIcons();
+}
+
+function pressNum(num) {
+    if(num === currentPuzzle.answer) {
+        // 이펙트 발생
+        spawnParticles(player.x, player.y, "#22c55e", 12);
+        
+        if(currentPuzzle.type === 3) {
+            let gainedGems = Math.floor(Math.random() * 6) + 6;
+            player.gems += gainedGems;
+            boxes = boxes.filter(b => b !== currentPuzzle.targetObj);
+            addDamageText(player.x, player.y - 20, `+${gainedGems} GEMS`, "#eab308");
+            closeOverlay(); 
+            checkUpgrade();
+        } else {
+            boss.hp -= 70; 
+            boss.puzzleCount--;
+            addDamageText(boss.x, boss.y - 40, `🧩 전자기 폭격! -70 HP`, "#ef4444");
+            spawnParticles(boss.x, boss.y, "#f43f5e", 15);
+            
+            if(boss.hp <= 0) { 
+                player.gems += 15; 
+                boss = null; 
+                closeOverlay(); 
+                checkUpgrade(); 
+            } else { 
+                showSudoku(4, boss); 
+            }
+        }
+    } else {
+        player.hp -= 45;
+        addDamageText(player.x, player.y - 20, `해독 오류! -45 HP`, "#ef4444");
+        spawnParticles(player.x, player.y, "#dc2626", 18);
+        
+        if(player.hp <= 0) { 
+            gameState = "GAMEOVER"; 
+            closeOverlay(); 
+            showEndScreen(false);
+        } else {
+            // 다른 문제 재생성
+            showSudoku(currentPuzzle.type, currentPuzzle.targetObj);
+        }
+    }
+    updateHUD();
+}
+
+function closeOverlay() { 
+    document.getElementById("overlay").style.display = "none"; 
+    gameState = "PLAYING"; 
+}
+
+function checkUpgrade() {
+    if(player.gems >= 20) {
+        player.gems -= 20; 
+        gameState = "UPGRADE";
+        
+        document.getElementById("overlay").style.display = "flex";
+        
+        const title = document.getElementById("overlay-title");
+        title.innerHTML = `<i data-lucide="zap" class="text-amber-400 w-6 h-6 animate-pulse"></i> 무기 업그레이드 선택`;
+        title.className = "text-xl font-black text-amber-400 flex items-center justify-center gap-2";
+        
+        document.getElementById("puzzle-container").innerHTML = ""; 
+        document.getElementById("mobile-input-container").innerHTML = "";
+        document.getElementById("upgrade-container").style.display = "flex";
+        document.getElementById("overlay-msg").innerText = "남아도는 보석 에너지로 무기를 증폭시킵니다.";
+        lucide.createIcons();
+    }
+    updateHUD();
+}
+
+function applyUpgrade(type) {
+    if(type === 'speed') {
+        player.fireRate = Math.max(100, player.fireRate * 0.70);
+        addDamageText(player.x, player.y - 30, "연사력 강화!", "#a855f7");
+    }
+    if(type === 'power') {
+        player.dmg += 5;
+        addDamageText(player.x, player.y - 30, "화력 +5 강화!", "#f97316");
+    }
+    if(type === 'multi') {
+        player.multiShot = true;
+        addDamageText(player.x, player.y - 30, "멀티샷 탑재 완료!", "#a78bfa");
+    }
+    
+    // 체력 일부 회복 보너스
+    player.hp = Math.min(player.maxHp, player.hp + 50);
+    
+    closeOverlay();
+    updateHUD();
+}
+
+function spawnZombie() {
+    if(gameState !== "PLAYING" || boss) return;
+    
+    let keys = Object.keys(PENTOMINOS);
+    let type = keys[Math.floor(Math.random() * keys.length)];
+    let angle = Math.random() * Math.PI * 2;
+    
+    // 플레이어 바깥 임의의 거리에서 스폰
+    let sX = Math.max(50, Math.min(WORLD.width - 50, player.x + Math.cos(angle) * 500));
+    let sY = Math.max(50, Math.min(WORLD.height - 50, player.y + Math.sin(angle) * 500));
+
+    zombies.push({ 
+        x: sX, 
+        y: sY, 
+        type: type, 
+        hp: zombieBaseHp, 
+        maxHp: zombieBaseHp, 
+        blocks: JSON.parse(JSON.stringify(PENTOMINOS[type])), 
+        speed: Math.random() * 0.4 + 0.8, 
+        hitTimer: 0 
+    });
+}
+
+function spawnBox() {
+    boxes.push({ 
+        x: Math.random() * (WORLD.width - 200) + 100, 
+        y: Math.random() * (WORLD.height - 200) + 100, 
+        size: 26 
+    });
+}
+
+// 상자 주기적 보급
+setInterval(() => { 
+    if(gameState === "PLAYING" && boxes.length < 10) spawnBox(); 
+}, 9000);
+
+// UI 텍스트 동기화
+function updateHUD() {
+    document.getElementById("ui-hp").innerText = Math.max(0, player.hp);
+    document.getElementById("ui-max-hp").innerText = player.maxHp;
+    document.getElementById("ui-gems").innerText = player.gems;
+    document.getElementById("ui-dmg").innerText = player.dmg;
+    
+    let min = Math.floor(elapsedTime / 60);
+    let sec = elapsedTime % 60;
+    document.getElementById("ui-time").innerText = `${min.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}`;
+}
+
+// 최종 화면 결과 알림
+function showEndScreen(isVictory) {
+    const endOverlay = document.getElementById("end-overlay");
+    const endTitle = document.getElementById("end-title");
+    const endIcon = document.getElementById("end-icon");
+    const endDesc = document.getElementById("end-desc");
+    
+    endOverlay.classList.remove("hidden");
+    endOverlay.style.display = "flex";
+    
+    if(isVictory) {
+        endIcon.innerText = "🏆";
+        endTitle.innerText = "MISSION CLEAR";
+        endTitle.className = "text-4xl font-extrabold mb-2 tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-teal-400";
+        endDesc.innerText = "당신은 모든 퍼즐 스도쿠를 격파하고 최고 사령관으로 인정받았습니다.";
+    } else {
+        endIcon.innerText = "💀";
+        endTitle.innerText = "MISSION FAILED";
+        endTitle.className = "text-4xl font-extrabold mb-2 tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-red-500 to-rose-600";
+        endDesc.innerText = "보안 코드 해독 실패 및 에너지 파괴로 생존하지 못했습니다.";
+    }
+}
+
+function restartGame() {
+    initGame();
+}
+
+// 물리 업데이트
+function update() {
+    if (gameState === "PLAYING") {
+        let now = Date.now();
+        elapsedTime = Math.floor((now - startTime) / 1000);
+        updateHUD();
+        
+        // 540초(9분) 생존 성공 시 승리
+        if(elapsedTime >= 540) {
+            gameState = "WIN";
+            showEndScreen(true);
+        }
+
+        // 30초마다 점진적 난이도 증강
+        let currentLvl = Math.floor(elapsedTime / 30);
+        if(currentLvl > lastDifficultyLevel) {
+            lastDifficultyLevel = currentLvl; 
+            zombieBaseHp += 8;
+            zombieSpawnInterval = Math.max(500, zombieSpawnInterval - 120); 
+            difficultyWarningTimer = 100; // 경고 연출 타이머
+        }
+
+        if(now - lastZombieSpawnTime > zombieSpawnInterval) { 
+            spawnZombie(); 
+            lastZombieSpawnTime = now; 
+        }
+
+        // 매 3분마다 스도쿠 보스 전송
+        let currentMin = Math.floor(elapsedTime / 60);
+        if(currentMin > 0 && currentMin % 3 === 0 && lastBossSpawnMin !== currentMin) {
+            lastBossSpawnMin = currentMin; 
+            boss = { 
+                x: player.x, 
+                y: player.y - 250, 
+                hp: 280, 
+                maxHp: 280, 
+                puzzleCount: 4, 
+                size: 70,
+                speed: 1.1
+            };
+            showSudoku(4, boss);
+        }
+
+        // 키보드 방향키 및 WASD 제어력 처리
+        let dx = 0;
+        let dy = 0;
+        if (keysPressed['w'] || keysPressed['arrowup']) dy -= 1;
+        if (keysPressed['s'] || keysPressed['arrowdown']) dy += 1;
+        if (keysPressed['a'] || keysPressed['arrowleft']) dx -= 1;
+        if (keysPressed['d'] || keysPressed['arrowright']) dx += 1;
+
+        if (dx !== 0 || dy !== 0) {
+            // 정규화 이동 처리
+            let len = Math.hypot(dx, dy);
+            player.x = Math.max(player.size, Math.min(WORLD.width - player.size, player.x + (dx / len) * player.speed));
+            player.y = Math.max(player.size, Math.min(WORLD.height - player.size, player.y + (dy / len) * player.speed));
+        } else if (joystick.active) {
+            // 모바일 조이스틱 구동력 처리
+            player.x = Math.max(player.size, Math.min(WORLD.width - player.size, player.x + joystick.moveX * player.speed));
+            player.y = Math.max(player.size, Math.min(WORLD.height - player.size, player.y + joystick.moveY * player.speed));
+        }
+
+        // 자동 조준 루틴
+        handleAutoAim();
+
+        // 실시간 카메라 트래킹 보정
+        camera.x = Math.max(0, Math.min(WORLD.width - canvas.width, player.x - canvas.width / 2));
+        camera.y = Math.max(0, Math.min(WORLD.height - canvas.height, player.y - canvas.height / 2));
+
+        // 총알 이동/제거 연산
+        bullets.forEach((b, bi) => {
+            b.x += b.vx; 
+            b.y += b.vy;
+            if(b.x < 0 || b.x > WORLD.width || b.y < 0 || b.y > WORLD.height) {
+                bullets.splice(bi, 1);
+            }
+        });
+
+        // 몬스터 역학 & 피격 정산
+        zombies.forEach((z, zi) => {
+            let angle = Math.atan2(player.y - z.y, player.x - z.x);
+            z.x += Math.cos(angle) * z.speed; 
+            z.y += Math.sin(angle) * z.speed;
+            if(z.hitTimer > 0) z.hitTimer--;
+
+            bullets.forEach((b, bi) => {
+                // 펜토미노 세그먼트별 정밀 판정
+                z.blocks.forEach(blk => {
+                    let blockWorldX = z.x + blk[0] * 18;
+                    let blockWorldY = z.y + blk[1] * 18;
+                    if(Math.hypot(b.x - blockWorldX, b.y - blockWorldY) < 18) {
+                        bullets.splice(bi, 1); 
+                        z.hp -= player.dmg; 
+                        z.hitTimer = 6;
+                        
+                        spawnParticles(b.x, b.y, PENTO_COLORS[z.type], 3);
+                        addDamageText(blockWorldX, blockWorldY, player.dmg, "#ffffff");
+                    }
+                });
+            });
+
+            // 플레이어 근접 데미지 정산
+            if(Math.hypot(player.x - z.x, player.y - z.y) < 32) {
+                player.hp -= 0.6; // 초당 환산 데미지화
+                if(player.hp <= 0) {
+                    gameState = "GAMEOVER";
+                    showEndScreen(false);
+                }
+            }
+
+            // 사망 시 영혼 보석 생성
+            if(z.hp <= 0) { 
+                gems.push({ x: z.x, y: z.y, value: 1 }); 
+                spawnParticles(z.x, z.y, PENTO_COLORS[z.type], 10);
+                zombies.splice(zi, 1); 
+            }
+        });
+
+        // 보스 추적 구동
+        if(boss) {
+            let bAngle = Math.atan2(player.y - boss.y, player.x - boss.x);
+            boss.x += Math.cos(bAngle) * boss.speed;
+            boss.y += Math.sin(bAngle) * boss.speed;
+            
+            bullets.forEach((b, bi) => {
+                if(Math.hypot(b.x - boss.x, b.y - boss.y) < boss.size / 2) {
+                    bullets.splice(bi, 1);
+                    boss.hp -= player.dmg;
+                    spawnParticles(b.x, b.y, "#f43f5e", 4);
+                    addDamageText(boss.x, boss.y, `${player.dmg}`, "#ef4444");
+                }
+            });
+            
+            if(Math.hypot(player.x - boss.x, player.y - boss.y) < boss.size / 2 + 15) {
+                player.hp -= 1.8;
+                if(player.hp <= 0) {
+                    gameState = "GAMEOVER";
+                    showEndScreen(false);
+                }
+            }
+        }
+
+        // 보석 획득 자석 및 가속
+        gems.forEach((g, gi) => {
+            let dist = Math.hypot(player.x - g.x, player.y - g.y);
+            if(dist < 120) { 
+                g.x += (player.x - g.x) * 0.22; 
+                g.y += (player.y - g.y) * 0.22; 
+            }
+            if(dist < 20) { 
+                player.gems += g.value; 
+                spawnParticles(g.x, g.y, "#fbbf24", 5);
+                gems.splice(gi, 1); 
+                checkUpgrade(); 
+            }
+        });
+
+        // 보물 상자 접촉 시 퍼즐 출현
+        boxes.forEach(b => { 
+            if(Math.hypot(player.x - b.x, player.y - b.y) < 32) { 
+                showSudoku(3, b); 
+            } 
+        });
+
+        // 파티클 역학 처리
+        particles.forEach((p, pi) => {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.alpha -= p.decay;
+            if(p.alpha <= 0) particles.splice(pi, 1);
+        });
+
+        // 데미지 텍스트 팝업 역학 처리
+        damageTexts.forEach((dt, dti) => {
+            dt.y += dt.vy;
+            dt.alpha -= 0.02;
+            if(dt.alpha <= 0) damageTexts.splice(dti, 1);
+        });
+
+        // 난이도 알림 깜빡임 처리
+        if(difficultyWarningTimer > 0) difficultyWarningTimer--;
+    }
+    
+    draw(); 
+    requestAnimationFrame(update);
+}
+
+// 메인 드로잉 렌더 함수
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // 월드 그리드 그리기 (카메라 종속)
+    ctx.save();
+    ctx.translate(-camera.x, -camera.y);
+
+    // 미지의 공간 바둑판 백그라운드 디자인
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 1;
+    const gridSize = 60;
+    
+    // 타일 가이드선
+    for(let x = 0; x <= WORLD.width; x += gridSize) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, WORLD.height);
+        ctx.stroke();
+    }
+    for(let y = 0; y <= WORLD.height; y += gridSize) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(WORLD.width, y);
+        ctx.stroke();
+    }
+
+    // 월드 경계선 붉은 실선 드로잉
+    ctx.strokeStyle = "#f43f5e";
+    ctx.lineWidth = 5;
+    ctx.strokeRect(0, 0, WORLD.width, WORLD.height);
+
+    // [보물상자 그리기]
+    boxes.forEach(b => {
+        // 내부 발광 효과
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = "#38bdf8";
+        
+        ctx.fillStyle = "#1e293b";
+        ctx.strokeStyle = "#0ea5e9";
+        ctx.lineWidth = 3;
+        
+        // 상자 본체
+        ctx.fillRect(b.x - b.size/2, b.y - b.size/2, b.size, b.size);
+        ctx.strokeRect(b.x - b.size/2, b.y - b.size/2, b.size, b.size);
+        
+        // 상자 외관 메탈 리본 디테일
+        ctx.fillStyle = "#eab308";
+        ctx.fillRect(b.x - 3, b.y - b.size/2, 6, b.size);
+        ctx.fillRect(b.x - b.size/2, b.y - 3, b.size, 6);
+        
+        ctx.shadowBlur = 0; // 그림자 초기화
+    });
+
+    // [보석 그리기]
+    gems.forEach(g => {
+        ctx.shadowBlur = 8;
+        ctx.shadowColor = "#f59e0b";
+        ctx.fillStyle = "#fbbf24";
+        
+        ctx.beginPath();
+        ctx.moveTo(g.x, g.y - 7);
+        ctx.lineTo(g.x + 6, g.y);
+        ctx.lineTo(g.x, g.y + 7);
+        ctx.lineTo(g.x - 6, g.y);
+        ctx.closePath();
+        ctx.fill();
+        
+        ctx.shadowBlur = 0;
+    });
+
+    // [총알 그리기]
+    bullets.forEach(b => {
+        ctx.shadowBlur = 6;
+        ctx.shadowColor = b.color;
+        ctx.fillStyle = b.color;
+        
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.shadowBlur = 0;
+    });
+
+    // [펜토미노 몬스터 그리기]
+    zombies.forEach(z => {
+        let color = PENTO_COLORS[z.type];
+        ctx.fillStyle = z.hitTimer > 0 ? "#ffffff" : color;
+        ctx.strokeStyle = "#000000";
+        ctx.lineWidth = 1.5;
+
+        // 개별 블록 연산 렌더
+        z.blocks.forEach(blk => {
+            let bx = z.x + blk[0] * 18 - 9;
+            let by = z.y + blk[1] * 18 - 9;
+            
+            // 네온 박스 효과
+            ctx.shadowBlur = z.hitTimer > 0 ? 0 : 8;
+            ctx.shadowColor = color;
+            
+            ctx.fillRect(bx, by, 18, 18);
+            ctx.strokeRect(bx, by, 18, 18);
+        });
+        
+        ctx.shadowBlur = 0;
+
+        // 몬스터 HP 바 게이지 드로잉
+        if(z.hp < z.maxHp) {
+            ctx.fillStyle = "#475569";
+            ctx.fillRect(z.x - 20, z.y - 30, 40, 5);
+            ctx.fillStyle = "#ef4444";
+            ctx.fillRect(z.x - 20, z.y - 30, (z.hp / z.maxHp) * 40, 5);
+        }
+    });
+
+    // [보스 그리기]
+    if(boss) {
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = "#f43f5e";
+        
+        // 외형 크리스탈 실루엣
+        ctx.fillStyle = "#881337";
+        ctx.strokeStyle = "#e11d48";
+        ctx.lineWidth = 4;
+        
+        ctx.beginPath();
+        ctx.arc(boss.x, boss.y, boss.size / 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        
+        // 보스 핵심 코어 눈알
+        ctx.fillStyle = "#f43f5e";
+        ctx.beginPath();
+        ctx.arc(boss.x, boss.y, boss.size / 4, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.shadowBlur = 0;
+        
+        // 보스 네임텍스트 & HP 바 게이지
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 14px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("⚠️ PENTO-GATEKEEPER", boss.x, boss.y - boss.size / 2 - 25);
+        
+        ctx.fillStyle = "#1e293b";
+        ctx.fillRect(boss.x - 60, boss.y - boss.size / 2 - 15, 120, 8);
+        ctx.fillStyle = "#e11d48";
+        ctx.fillRect(boss.x - 60, boss.y - boss.size / 2 - 15, (boss.hp / boss.maxHp) * 120, 8);
+    }
+
+    // [파티클 그리기]
+    particles.forEach(p => {
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    });
+
+    // [대미지 텍스트 그리기]
+    damageTexts.forEach(dt => {
+        ctx.save();
+        ctx.globalAlpha = dt.alpha;
+        ctx.fillStyle = dt.color;
+        ctx.font = "black 14px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(dt.text, dt.x, dt.y);
+        ctx.restore();
+    });
+
+    // [플레이어 캐릭터 그리기]
+    ctx.shadowBlur = 15;
+    ctx.shadowColor = "#38bdf8";
+    
+    // 플레이어 바디
+    ctx.fillStyle = "#0284c7";
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, player.size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    
+    // 플레이어 눈 장식 (디렉션 응답형)
+    let aimAngle = 0;
+    if (keysPressed['w'] || keysPressed['a'] || keysPressed['s'] || keysPressed['d']) {
+        let dx = 0, dy = 0;
+        if (keysPressed['w']) dy -= 1;
+        if (keysPressed['s']) dy += 1;
+        if (keysPressed['a']) dx -= 1;
+        if (keysPressed['d']) dx += 1;
+        aimAngle = Math.atan2(dy, dx);
+    } else if (joystick.active) {
+        aimAngle = Math.atan2(joystick.moveY, joystick.moveX);
+    }
+    
+    // 전방 총구 디테일
+    ctx.fillStyle = "#0f172a";
+    ctx.beginPath();
+    ctx.arc(player.x + Math.cos(aimAngle)*12, player.y + Math.sin(aimAngle)*12, 6, 0, Math.PI*2);
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+    ctx.restore(); // 월드 트랜스폼 리셋
+
+    // [조이스틱 오버레이 그리기 (모바일 환경)]
+    if (joystick.active) {
+        // 조이스틱 바깥 링
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+        ctx.fillStyle = "rgba(15, 23, 42, 0.4)";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(joystick.startX, joystick.startY, joystick.maxRadius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // 조이스틱 조종 노브
+        ctx.fillStyle = "rgba(56, 189, 248, 0.7)";
+        ctx.beginPath();
+        ctx.arc(joystick.curX, joystick.curY, 24, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // 난이도 상승 연출 알람 배너
+    if(difficultyWarningTimer > 0) {
+        ctx.save();
+        ctx.fillStyle = `rgba(225, 29, 72, ${Math.min(1, difficultyWarningTimer / 20)})`;
+        ctx.font = "black 24px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("⚠️ 경고: 웨이브 폭주! 난이도 급상승 ⚠️", canvas.width / 2, canvas.height / 3);
+        ctx.restore();
+    }
+}
+
+// 게임 기동 시작
+initGame();
+update();
+
+</script>
+</body>
+</html>
